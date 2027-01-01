@@ -17,10 +17,13 @@ android {
         targetSdk = 36
         versionCode = 4
         versionName = "0.4.0"
+        // La clave viene del secreto YOUTUBE_API_KEY de GitHub (o de la variable de entorno en local).
+        buildConfigField("String", "YOUTUBE_API_KEY", "\"${System.getenv("YOUTUBE_API_KEY") ?: ""}\"")
     }
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     compileOptions {
