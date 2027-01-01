@@ -87,6 +87,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         })
     }
 
+    fun setStatus(value: String) {
+        _status.value = value
+    }
+
     fun setUrl(value: String) {
         _url.value = value
     }

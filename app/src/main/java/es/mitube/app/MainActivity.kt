@@ -4,7 +4,10 @@ import android.annotation.SuppressLint
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.OrientationEventListener
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -49,35 +52,86 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** HTML con el IFrame Player API de YouTube. Se carga con baseUrl de youtube.com. */
+private fun youTubeHtml(videoId: String): String = """
+    <!doctype html>
+    <html><head>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}
+    #player,iframe{width:100%;height:100%;border:0}</style>
+    </head><body>
+    <div id="player"></div>
+    <script src="https://www.youtube.com/iframe_api"></script>
+    <script>
+      var player;
+      function onYouTubeIframeAPIReady() {
+        player = new YT.Player('player', {
+          videoId: '$videoId',
+          playerVars: { playsinline: 1, rel: 0, origin: 'https://www.youtube.com' },
+          events: {
+            onStateChange: function (e) { MiTube.onStateChange(e.data); },
+            onError: function (e) { MiTube.onError(e.data); }
+          }
+        });
+      }
+    </script>
+    </body></html>
+""".trimIndent()
+
+/** Puente entre JavaScript (hilo del WebView) y el estado de la app (hilo principal). */
+private class YouTubeBridge(private val vm: PlayerViewModel) {
+    private val main = Handler(Looper.getMainLooper())
+
+    @JavascriptInterface
+    fun onStateChange(state: Int) {
+        main.post {
+            when (state) {
+                1 -> vm.setStatus("Reproduciendo")
+                2 -> vm.setStatus("Pausado")
+                3 -> vm.setStatus("Cargando vídeo...")
+                0 -> vm.setStatus("Reproducción finalizada")
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun onError(code: Int) {
+        main.post { vm.setStatus(youTubeErrorText(code)) }
+    }
+}
+
+private fun youTubeErrorText(code: Int): String = when (code) {
+    2 -> "ID de vídeo no válido"
+    5 -> "Error del reproductor de YouTube"
+    100 -> "Vídeo no encontrado o privado"
+    101, 150 -> "El autor no permite reproducir este vídeo fuera de YouTube"
+    else -> "Error de YouTube ($code)"
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun YouTubePlayer(videoId: String) {
+fun YouTubePlayer(videoId: String, vm: PlayerViewModel) {
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { context ->
             WebView(context).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
-                // YouTube bloquea embeds con error 153 si el User-Agent es de WebView ("; wv").
-                // Se quita esa marca para parecer un navegador normal.
+                settings.mediaPlaybackRequiresUserGesture = false
+                // Sin la marca de WebView en el User-Agent para que YouTube no lo bloquee.
                 settings.userAgentString = settings.userAgentString
                     .replace("; wv", "")
                     .replace("Version/4.0 ", "")
                 webChromeClient = WebChromeClient()
                 webViewClient = WebViewClient()
-
-                // YouTube devuelve el error 153 si el embed no recibe un origen https válido.
-                // Se carga un HTML con el iframe y una baseUrl de youtube.com.
-                val html = """
-                    <!doctype html>
-                    <html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>
-                    <body style="margin:0;background:#000">
-                    <iframe width="100%" height="100%" style="border:0"
-                        src="https://www.youtube.com/embed/$videoId?playsinline=1&rel=0"
-                        allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>
-                    </body></html>
-                """.trimIndent()
-                loadDataWithBaseURL("https://www.youtube.com", html, "text/html", "utf-8", null)
+                addJavascriptInterface(YouTubeBridge(vm), "MiTube")
+                loadDataWithBaseURL(
+                    "https://www.youtube.com",
+                    youTubeHtml(videoId),
+                    "text/html",
+                    "utf-8",
+                    null
+                )
             }
         }
     )
@@ -259,7 +313,7 @@ fun MiTubeScreen(vm: PlayerViewModel) {
                         modifier = if (fullScreen) Modifier.fillMaxSize()
                         else Modifier.fillMaxWidth().height(230.dp)
                     ) {
-                        YouTubePlayer(videoId = yt)
+                        YouTubePlayer(videoId = yt, vm = vm)
 
                         if (fullScreen) {
                             Button(
