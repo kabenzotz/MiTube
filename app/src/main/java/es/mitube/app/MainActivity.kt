@@ -58,6 +58,11 @@ fun YouTubePlayer(videoId: String) {
             WebView(context).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
+                // YouTube bloquea embeds con error 153 si el User-Agent es de WebView ("; wv").
+                // Se quita esa marca para parecer un navegador normal.
+                settings.userAgentString = settings.userAgentString
+                    .replace("; wv", "")
+                    .replace("Version/4.0 ", "")
                 webChromeClient = WebChromeClient()
                 webViewClient = WebViewClient()
 
