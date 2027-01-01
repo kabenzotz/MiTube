@@ -7,6 +7,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.OrientationEventListener
+import android.view.View
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -96,6 +98,12 @@ fun YouTubePlayer(videoId: String, vm: PlayerViewModel) {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.mediaPlaybackRequiresUserGesture = false
+                // El iframe de YouTube es de otro dominio y necesita cookies de terceros.
+                // En WebView están desactivadas por defecto, y eso deja el vídeo en negro.
+                CookieManager.getInstance().setAcceptCookie(true)
+                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                // Render por software: evita el vídeo en negro en algunos dispositivos con GPU.
+                setLayerType(View.LAYER_TYPE_SOFTWARE, null)
                 // Sin la marca de WebView en el User-Agent para que YouTube no lo bloquee.
                 settings.userAgentString = settings.userAgentString
                     .replace("; wv", "")
