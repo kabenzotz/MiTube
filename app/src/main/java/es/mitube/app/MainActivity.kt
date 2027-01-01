@@ -61,7 +61,18 @@ fun YouTubePlayer(videoId: String) {
                 webChromeClient = WebChromeClient()
                 webViewClient = WebViewClient()
 
-                loadUrl("https://www.youtube.com/embed/$videoId?playsinline=1&rel=0")
+                // YouTube devuelve el error 153 si el embed no recibe un origen https válido.
+                // Se carga un HTML con el iframe y una baseUrl de youtube.com.
+                val html = """
+                    <!doctype html>
+                    <html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+                    <body style="margin:0;background:#000">
+                    <iframe width="100%" height="100%" style="border:0"
+                        src="https://www.youtube.com/embed/$videoId?playsinline=1&rel=0"
+                        allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+                    </body></html>
+                """.trimIndent()
+                loadDataWithBaseURL("https://www.youtube.com", html, "text/html", "utf-8", null)
             }
         }
     )
