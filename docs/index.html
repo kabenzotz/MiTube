@@ -18,6 +18,8 @@
     // Uso: https://kabenzotz.github.io/MiTube/?v=VIDEO_ID
     var videoId = new URLSearchParams(location.search).get('v') || '';
     var player = null;
+    var segments = [];          // [{start, end, category}]
+    var CATEGORIES = ['sponsor', 'selfpromo', 'interaction', 'intro', 'outro'];
 
     function log(text) {
       document.getElementById('msg').textContent = text;
@@ -30,18 +32,66 @@
       }
     }
 
+    // ---- SponsorBlock (API pública: https://wiki.sponsor.ajay.app) ----
+    async function sha256Hex(text) {
+      var buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+      return Array.from(new Uint8Array(buf)).map(function (b) {
+        return b.toString(16).padStart(2, '0');
+      }).join('');
+    }
+
+    async function loadSegments(id) {
+      try {
+        // Solo se envía un prefijo del hash del ID, no el ID completo.
+        var prefix = (await sha256Hex(id)).slice(0, 4);
+        var url = 'https://sponsor.ajay.app/api/skipSegments/' + prefix +
+                  '?categories=' + encodeURIComponent(JSON.stringify(CATEGORIES));
+        var res = await fetch(url);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        var data = await res.json();
+        var entry = data.find(function (v) { return v.videoID === id; });
+        segments = entry ? entry.segments.map(function (s) {
+          return { start: s.segment[0], end: s.segment[1], category: s.category };
+        }) : [];
+        log('SponsorBlock: ' + segments.length + ' tramos');
+      } catch (err) {
+        segments = [];
+        log('SponsorBlock no disponible (' + err.message + ')');
+      }
+    }
+
+    function checkSegments() {
+      if (!player || !player.getCurrentTime || segments.length === 0) return;
+      var t = player.getCurrentTime();
+      for (var i = 0; i < segments.length; i++) {
+        var s = segments[i];
+        if (t >= s.start && t < s.end - 0.3) {
+          player.seekTo(s.end, true);
+          log('Saltado: ' + s.category);
+          return;
+        }
+      }
+    }
+
+    // ---- Reproductor de YouTube ----
     function onYouTubeIframeAPIReady() {
-      log('API de YouTube cargada. ID: ' + (videoId || '(vacío)'));
       if (!videoId) { report('error', 2); return; }
       player = new YT.Player('player', {
         videoId: videoId,
         playerVars: { playsinline: 1, rel: 0 },
         events: {
-          onReady: function () { log('Reproductor listo'); },
-          onStateChange: function (e) { log('Estado: ' + e.data); report('state', e.data); },
+          onReady: function () {
+            log('Reproductor listo');
+            loadSegments(videoId);
+          },
+          onStateChange: function (e) {
+            report('state', e.data);
+            if (e.data === 1) log('Reproduciendo');
+          },
           onError: function (e) { log('Error de YouTube: ' + e.data); report('error', e.data); }
         }
       });
+      setInterval(checkSegments, 250);
     }
 
     var tag = document.createElement('script');
