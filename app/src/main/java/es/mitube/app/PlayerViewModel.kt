@@ -1,13 +1,16 @@
 package es.mitube.app
 
 import android.app.Application
+import android.content.ComponentName
 import android.net.Uri
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
 import es.mitube.app.data.FavoriteEntity
 import es.mitube.app.data.HistoryEntity
 import es.mitube.app.data.LibraryRepository
@@ -21,13 +24,17 @@ import kotlinx.coroutines.launch
 
 /**
  * Estado de la aplicación. Sobrevive a rotaciones y a la recreación de la Activity.
- * El reproductor de flujos directos vive aquí; el embed de YouTube es solo UI.
+ * El audio/vídeo directo lo reproduce PlaybackService; aquí solo hay un MediaController.
  */
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     private val repo = LibraryRepository(MiTubeDatabase.create(app))
 
-    val player: ExoPlayer = ExoPlayer.Builder(app).build()
+    private val _controller = MutableStateFlow<MediaController?>(null)
+    val controller: StateFlow<MediaController?> = _controller.asStateFlow()
+
+    private val _results = MutableStateFlow<List<YouTubeResult>>(emptyList())
+    val results: StateFlow<List<YouTubeResult>> = _results.asStateFlow()
 
     private val _url = MutableStateFlow("")
     val url: StateFlow<String> = _url.asStateFlow()
@@ -54,41 +61,46 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         repo.history.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
-        player.addListener(object : Player.Listener {
+        val token = SessionToken(app, ComponentName(app, PlaybackService::class.java))
+        val future = MediaController.Builder(app, token).buildAsync()
+        future.addListener({
+            val c = future.get()
+            c.addListener(buildListener(c))
+            _hasMedia.value = c.mediaItemCount > 0
+            _controller.value = c
+        }, ContextCompat.getMainExecutor(app))
+    }
 
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                _hasMedia.value = player.mediaItemCount > 0
-                when (playbackState) {
-                    Player.STATE_BUFFERING -> _status.value = "Cargando vídeo..."
-                    Player.STATE_READY -> _status.value = "Vídeo preparado"
-                    Player.STATE_ENDED -> _status.value = "Reproducción finalizada"
-                    Player.STATE_IDLE -> {
-                        val error = player.playerError
-                        _status.value = if (error != null) {
-                            "Error al reproducir: ${error.errorCodeName}"
-                        } else {
-                            "Esperando contenido"
-                        }
+    private fun buildListener(c: MediaController) = object : Player.Listener {
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            _hasMedia.value = c.mediaItemCount > 0
+            when (playbackState) {
+                Player.STATE_BUFFERING -> _status.value = "Cargando vídeo..."
+                Player.STATE_READY -> _status.value = "Vídeo preparado"
+                Player.STATE_ENDED -> _status.value = "Reproducción finalizada"
+                Player.STATE_IDLE -> {
+                    val error = c.playerError
+                    _status.value = if (error != null) {
+                        "Error al reproducir: ${error.errorCodeName}"
+                    } else {
+                        "Esperando contenido"
                     }
                 }
             }
+        }
 
-            override fun onPlayerError(error: PlaybackException) {
-                _status.value = "Error al reproducir: ${error.errorCodeName}"
-            }
+        override fun onPlayerError(error: PlaybackException) {
+            _status.value = "Error al reproducir: ${error.errorCodeName}"
+        }
 
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying) _status.value = "Reproduciendo"
-            }
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) _status.value = "Reproduciendo"
+        }
 
-            override fun onRenderedFirstFrame() {
-                _status.value = "Vídeo en pantalla"
-            }
-        })
-    }
-
-    fun setStatus(value: String) {
-        _status.value = value
+        override fun onRenderedFirstFrame() {
+            _status.value = "Vídeo en pantalla"
+        }
     }
 
     fun setUrl(value: String) {
@@ -99,8 +111,34 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         _url.value = value
     }
 
-    /** Reproduce la URL indicada. Devuelve sin efecto si no es válida. */
+    fun search(query: String) {
+        val q = query.trim()
+        if (q.isBlank()) {
+            _status.value = "Escribe algo para buscar"
+            return
+        }
+        viewModelScope.launch {
+            _status.value = "Buscando..."
+            try {
+                _results.value = YouTubeSearch.search(q, BuildConfig.YOUTUBE_API_KEY)
+                _status.value = "${_results.value.size} resultados"
+            } catch (e: Exception) {
+                _results.value = emptyList()
+                _status.value = e.message ?: "Error de búsqueda"
+            }
+        }
+    }
+
+    fun setStatus(value: String) {
+        _status.value = value
+    }
+
+    /** Reproduce la URL indicada. Los enlaces de YouTube los abre la Activity en una pestaña. */
     fun play() {
+        val c = _controller.value ?: run {
+            _status.value = "Iniciando reproductor..."
+            return
+        }
         val candidate = _url.value.trim()
         if (candidate.isBlank()) {
             _status.value = "Introduce una URL"
@@ -109,7 +147,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
         val videoId = extractYouTubeId(candidate)
         if (videoId != null) {
-            player.pause()
+            c.pause()
             _youtubeId.value = videoId
             _status.value = "Abriendo YouTube..."
             recordPlay(candidate)
@@ -125,12 +163,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         try {
-            player.stop()
-            player.clearMediaItems()
-            player.setMediaItem(MediaItem.fromUri(candidate))
+            c.stop()
+            c.clearMediaItems()
+            c.setMediaItem(MediaItem.fromUri(candidate))
             _status.value = "Preparando vídeo..."
-            player.prepare()
-            player.playWhenReady = true
+            c.prepare()
+            c.playWhenReady = true
             recordPlay(candidate)
         } catch (e: Exception) {
             _status.value = "Error: ${e.message}"
@@ -163,16 +201,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setVolume(value: Float) {
         _volume.value = value
-        player.volume = value
+        _controller.value?.volume = value
     }
 
     fun setSpeed(value: Float) {
         _speed.value = value
-        player.setPlaybackSpeed(value)
+        _controller.value?.setPlaybackSpeed(value)
     }
 
     fun pause() {
-        player.pause()
+        _controller.value?.pause()
     }
 
     private fun recordPlay(candidate: String) {
@@ -180,7 +218,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        player.release()
+        // Solo se desconecta el controlador; el servicio sigue vivo para la reproducción.
+        _controller.value?.release()
         super.onCleared()
     }
 }

@@ -1,6 +1,9 @@
 package es.mitube.app
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.content.pm.PackageManager
+import android.os.Build
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Bundle
@@ -21,6 +24,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -47,6 +54,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Android 13+: sin este permiso no se ve la notificación de reproducción.
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
+
         setContent {
             MaterialTheme {
                 MiTubeScreen(vm)
@@ -54,11 +68,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onStop() {
-        super.onStop()
-        // Temporal: la reproducción en segundo plano se cambia en el siguiente punto.
-        vm.pause()
-    }
 }
 
 /** Abre la página del reproductor (con SponsorBlock) en una Chrome Custom Tab. */
@@ -83,6 +92,8 @@ fun MiTubeScreen(vm: PlayerViewModel) {
     val speed by vm.speed.collectAsState()
     val favorites by vm.favorites.collectAsState()
     val history by vm.history.collectAsState()
+    val ctrl by vm.controller.collectAsState()
+    val results by vm.results.collectAsState()
 
     var tab by rememberSaveable { mutableStateOf("REPRODUCTOR") }
     var fullScreen by remember { mutableStateOf(false) }
@@ -187,7 +198,7 @@ fun MiTubeScreen(vm: PlayerViewModel) {
             Spacer(modifier = Modifier.height(12.dp))
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("REPRODUCTOR", "FAVORITOS", "HISTORIAL").forEach { item ->
+                listOf("REPRODUCTOR", "FAVORITOS", "HISTORIAL", "BUSCAR").forEach { item ->
                     Button(
                         onClick = {
                             fullScreen = false
@@ -258,13 +269,13 @@ fun MiTubeScreen(vm: PlayerViewModel) {
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
                             PlayerView(ctx).apply {
-                                player = vm.player
+                                player = ctrl
                                 useController = true
                                 controllerAutoShow = true
                                 setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
                             }
                         },
-                        update = { view -> view.player = vm.player }
+                        update = { view -> view.player = ctrl }
                     )
 
                     if (fullScreen) {
@@ -348,6 +359,65 @@ fun MiTubeScreen(vm: PlayerViewModel) {
                         },
                         onRemove = { vm.removeFavorite(item.mediaKey) }
                     )
+                }
+            }
+
+        } else if (tab == "BUSCAR") {
+
+            var query by rememberSaveable { mutableStateOf("") }
+
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = { Text("Buscar en YouTube") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Button(onClick = { vm.search(query) }) {
+                Text("BUSCAR")
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(text = status, style = MaterialTheme.typography.bodyMedium)
+
+            LazyColumn {
+                items(results, key = { it.videoId }) { result ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                val link = "https://youtu.be/${result.videoId}"
+                                vm.openFromLibrary(link)
+                                vm.play()
+                                openYouTubeInTab(context, result.videoId)
+                                tab = "REPRODUCTOR"
+                            }
+                            .padding(bottom = 16.dp)
+                    ) {
+                        VideoThumbnail(
+                            url = "https://i.ytimg.com/vi/${result.videoId}/mqdefault.jpg",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(16f / 9f)
+                                .clip(RoundedCornerShape(8.dp))
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = result.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = result.channel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
 
