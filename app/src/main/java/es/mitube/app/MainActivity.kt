@@ -31,6 +31,10 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.ui.PlayerView
 
+// Página pública (GitHub Pages, carpeta docs/ del repo) que aloja el reproductor de YouTube.
+// YouTube acepta el embed desde un origen https real; desde un HTML local devuelve error 152.
+private const val PLAYER_PAGE = "https://kabenzotz.github.io/MiTube/"
+
 class MainActivity : ComponentActivity() {
 
     private val vm: PlayerViewModel by viewModels()
@@ -51,32 +55,6 @@ class MainActivity : ComponentActivity() {
         vm.pause()
     }
 }
-
-/** HTML con el IFrame Player API de YouTube. Se carga con baseUrl de youtube.com. */
-private fun youTubeHtml(videoId: String): String = """
-    <!doctype html>
-    <html><head>
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}
-    #player,iframe{width:100%;height:100%;border:0}</style>
-    </head><body>
-    <div id="player"></div>
-    <script src="https://www.youtube.com/iframe_api"></script>
-    <script>
-      var player;
-      function onYouTubeIframeAPIReady() {
-        player = new YT.Player('player', {
-          videoId: '$videoId',
-          playerVars: { playsinline: 1, rel: 0, origin: 'https://www.youtube.com' },
-          events: {
-            onStateChange: function (e) { MiTube.onStateChange(e.data); },
-            onError: function (e) { MiTube.onError(e.data); }
-          }
-        });
-      }
-    </script>
-    </body></html>
-""".trimIndent()
 
 /** Puente entre JavaScript (hilo del WebView) y el estado de la app (hilo principal). */
 private class YouTubeBridge(private val vm: PlayerViewModel) {
@@ -125,13 +103,7 @@ fun YouTubePlayer(videoId: String, vm: PlayerViewModel) {
                 webChromeClient = WebChromeClient()
                 webViewClient = WebViewClient()
                 addJavascriptInterface(YouTubeBridge(vm), "MiTube")
-                loadDataWithBaseURL(
-                    "https://www.youtube.com",
-                    youTubeHtml(videoId),
-                    "text/html",
-                    "utf-8",
-                    null
-                )
+                loadUrl("$PLAYER_PAGE?v=$videoId")
             }
         }
     )
