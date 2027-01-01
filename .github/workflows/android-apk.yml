@@ -59,6 +59,8 @@ jobs:
           python3 -c "import xml.etree.ElementTree as ET; ET.parse('app/src/main/AndroidManifest.xml'); print('XML correcto')"
       
       - name: Compilar MiTube
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         run: gradle --no-daemon --stacktrace :app:assembleDebug
 
       - name: Guardar APK
