@@ -36,6 +36,8 @@ kapt {
 dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.activity:activity-compose:1.11.0")
+    // Chrome Custom Tabs: reproductor de YouTube en el motor de Chrome
+    implementation("androidx.browser:browser:1.8.0")
 
     implementation(platform("androidx.compose:compose-bom:2025.09.00"))
     implementation("androidx.compose.ui:ui")
