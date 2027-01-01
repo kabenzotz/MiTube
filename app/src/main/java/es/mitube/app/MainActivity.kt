@@ -13,7 +13,10 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.content.Context
+import android.net.Uri
 import androidx.activity.ComponentActivity
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
@@ -58,63 +61,12 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** Puente entre JavaScript (hilo del WebView) y el estado de la app (hilo principal). */
-private class YouTubeBridge(private val vm: PlayerViewModel) {
-    private val main = Handler(Looper.getMainLooper())
-
-    @JavascriptInterface
-    fun onStateChange(state: Int) {
-        main.post {
-            when (state) {
-                1 -> vm.setStatus("Reproduciendo")
-                2 -> vm.setStatus("Pausado")
-                3 -> vm.setStatus("Cargando vídeo...")
-                0 -> vm.setStatus("Reproducción finalizada")
-            }
-        }
-    }
-
-    @JavascriptInterface
-    fun onError(code: Int) {
-        main.post { vm.setStatus(youTubeErrorText(code)) }
-    }
-}
-
-private fun youTubeErrorText(code: Int): String = when (code) {
-    2 -> "ID de vídeo no válido"
-    5 -> "Error del reproductor de YouTube"
-    100 -> "Vídeo no encontrado o privado"
-    101, 150 -> "El autor no permite reproducir este vídeo fuera de YouTube"
-    else -> "Error de YouTube ($code)"
-}
-
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-fun YouTubePlayer(videoId: String, vm: PlayerViewModel) {
-    AndroidView(
-        modifier = Modifier.fillMaxSize(),
-        factory = { context ->
-            WebView(context).apply {
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.mediaPlaybackRequiresUserGesture = false
-                // El iframe de YouTube es de otro dominio y necesita cookies de terceros.
-                // En WebView están desactivadas por defecto, y eso deja el vídeo en negro.
-                CookieManager.getInstance().setAcceptCookie(true)
-                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                // Render por software: evita el vídeo en negro en algunos dispositivos con GPU.
-                setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-                // Sin la marca de WebView en el User-Agent para que YouTube no lo bloquee.
-                settings.userAgentString = settings.userAgentString
-                    .replace("; wv", "")
-                    .replace("Version/4.0 ", "")
-                webChromeClient = WebChromeClient()
-                webViewClient = WebViewClient()
-                addJavascriptInterface(YouTubeBridge(vm), "MiTube")
-                loadUrl("$PLAYER_PAGE?v=$videoId")
-            }
-        }
-    )
+/** Abre la página del reproductor (con SponsorBlock) en una Chrome Custom Tab. */
+fun openYouTubeInTab(context: Context, videoId: String) {
+    CustomTabsIntent.Builder()
+        .setShowTitle(true)
+        .build()
+        .launchUrl(context, Uri.parse("$PLAYER_PAGE?v=$videoId"))
 }
 
 @Composable
@@ -266,7 +218,10 @@ fun MiTubeScreen(vm: PlayerViewModel) {
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 
-                    Button(onClick = vm::play) {
+                    Button(onClick = {
+                        vm.play()
+                        extractYouTubeId(url.trim())?.let { openYouTubeInTab(context, it) }
+                    }) {
                         Text("REPRODUCIR")
                     }
 
@@ -285,38 +240,12 @@ fun MiTubeScreen(vm: PlayerViewModel) {
             val yt = youtubeId
 
             if (yt != null) {
-
-                // key(): al cambiar de vídeo se crea un WebView nuevo.
-                // Antes, el embed no se recargaba y seguía mostrando el primer vídeo.
-                key(yt) {
-                    Box(
-                        modifier = if (fullScreen) Modifier.fillMaxSize()
-                        else Modifier.fillMaxWidth().height(230.dp)
-                    ) {
-                        YouTubePlayer(videoId = yt, vm = vm)
-
-                        if (fullScreen) {
-                            Button(
-                                onClick = { fullScreen = false },
-                                modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
-                            ) {
-                                Text("SALIR")
-                            }
-                        }
-                    }
+                Button(
+                    onClick = { openYouTubeInTab(context, yt) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("ABRIR REPRODUCTOR")
                 }
-
-                if (!fullScreen) {
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Button(
-                        onClick = { fullScreen = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("⛶ PANTALLA COMPLETA")
-                    }
-                }
-
             } else {
 
                 // Este AndroidView permanece en el mismo sitio; solo cambia de tamaño.
