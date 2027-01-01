@@ -35,7 +35,7 @@ Salida: `app/build/outputs/apk/debug/app-debug.apk`.
 - Interfaz Android nativa con nombre MiTube.
 - Reproducción Media3 de URLs directas HTTP(S) de audio/vídeo.
 - YouTube se reproduce con el reproductor embebido oficial en un WebView. Cada vídeo nuevo crea un WebView nuevo.
-- Dependencia NewPipeExtractor incluida, pero sin usar: falta configurar el adaptador `Downloader` si se decide extraer flujos.
+- NewPipeExtractor se ha quitado de las dependencias porque no se usa y arrastraba una versión de Kotlin incompatible. Si se decide extraer flujos, hay que volver a añadirla con una versión compatible.
 - La lógica de reproducción está en `PlayerViewModel`; la interfaz en `MainActivity.kt`.
 - Favoritos e historial se guardan en una base de datos local (Room). El historial muestra cada vídeo una sola vez y se limita a 500 entradas.
 - La reproducción en segundo plano todavía no está implementada.
