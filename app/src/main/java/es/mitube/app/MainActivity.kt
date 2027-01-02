@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -64,7 +65,15 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            MaterialTheme {
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    primary = Color(0xFFFF3333),
+                    onPrimary = Color.White,
+                    background = Color(0xFF0F0F0F),
+                    surface = Color(0xFF181818),
+                    surfaceVariant = Color(0xFF272727)
+                )
+            ) {
                 MiTubeScreen(vm)
             }
         }
@@ -97,7 +106,7 @@ fun MiTubeScreen(vm: PlayerViewModel) {
     val ctrl by vm.controller.collectAsState()
     val results by vm.results.collectAsState()
 
-    var tab by rememberSaveable { mutableStateOf("REPRODUCTOR") }
+    var tab by rememberSaveable { mutableStateOf("INICIO") }
     var fullScreen by remember { mutableStateOf(false) }
     var speedMenu by remember { mutableStateOf(false) }
 
@@ -192,30 +201,22 @@ fun MiTubeScreen(vm: PlayerViewModel) {
 
         if (!fullScreen) {
 
-            Text(
-                text = "MiTube",
-                style = MaterialTheme.typography.headlineMedium
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
             Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                listOf("REPRODUCTOR", "FAVORITOS", "HISTORIAL", "BUSCAR").forEach { item ->
-                    Button(
-                        onClick = {
-                            fullScreen = false
-                            tab = item
-                        }
-                    ) {
-                        Text(item)
-                    }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("▶", color = Color(0xFFFF3333), style = MaterialTheme.typography.headlineMedium)
+                    Spacer(Modifier.width(6.dp))
+                    Text("MiTube", style = MaterialTheme.typography.headlineSmall)
+                }
+                TextButton(onClick = { tab = "BUSCAR" }) {
+                    Text("⌕  Buscar vídeos")
                 }
             }
-
-            Spacer(modifier = Modifier.height(16.dp))
+            Divider(color = Color(0xFF303030))
+            Spacer(modifier = Modifier.height(10.dp))
         }
 
         if (tab == "REPRODUCTOR") {
@@ -367,27 +368,43 @@ fun MiTubeScreen(vm: PlayerViewModel) {
                 }
             }
 
-        } else if (tab == "BUSCAR") {
+        } else if (tab == "BUSCAR" || tab == "INICIO") {
 
             var query by rememberSaveable { mutableStateOf("") }
 
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                label = { Text("Buscar en YouTube") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Button(onClick = { vm.search(query) }) {
-                Text("BUSCAR")
+            if (tab == "BUSCAR") {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text("Buscar vídeos") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(onClick = { vm.search(query) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("BUSCAR EN YOUTUBE")
+                }
+            } else {
+                Text("Explorar", style = MaterialTheme.typography.titleLarge)
+                Text("Vídeos y búsquedas recientes", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             Spacer(modifier = Modifier.height(8.dp))
-
             Text(text = status, style = MaterialTheme.typography.bodyMedium)
+
+            if (results.isEmpty() && tab == "INICIO") {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(top = 48.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text("▶", color = Color(0xFFFF3333), style = MaterialTheme.typography.displayMedium)
+                    Spacer(Modifier.height(12.dp))
+                    Text("Tu pantalla de inicio", style = MaterialTheme.typography.titleLarge)
+                    Text("Busca un vídeo para empezar a explorar.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(12.dp))
+                    Button(onClick = { tab = "BUSCAR" }) { Text("BUSCAR VÍDEOS") }
+                }
+            }
 
             LazyColumn {
                 items(results, key = { it.videoId }) { result ->
@@ -448,6 +465,30 @@ fun MiTubeScreen(vm: PlayerViewModel) {
                             tab = "REPRODUCTOR"
                         },
                         onRemove = { vm.removeHistory(item.mediaKey) }
+                    )
+                }
+            }
+        }
+
+        if (!fullScreen) {
+            Spacer(modifier = Modifier.height(8.dp))
+            NavigationBar(containerColor = Color(0xFF181818)) {
+                listOf(
+                    Triple("INICIO", "⌂", "Inicio"),
+                    Triple("BUSCAR", "⌕", "Buscar"),
+                    Triple("REPRODUCTOR", "▶", "Ver"),
+                    Triple("FAVORITOS", "♡", "Guardados"),
+                    Triple("HISTORIAL", "◷", "Tú")
+                ).forEach { (destination, symbol, label) ->
+                    NavigationBarItem(
+                        selected = tab == destination,
+                        onClick = { tab = destination },
+                        icon = { Text(symbol) },
+                        label = { Text(label) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Color(0xFFFF3333),
+                            indicatorColor = Color(0xFF3A2020)
+                        )
                     )
                 }
             }
