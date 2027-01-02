@@ -9,11 +9,17 @@ import android.os.Bundle
 import android.view.OrientationEventListener
 import android.content.Context
 import android.net.Uri
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.webkit.WebChromeClient
+import android.webkit.CookieManager
+import java.io.ByteArrayInputStream
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
-import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -69,9 +75,73 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-fun openYouTubeInTab(context: Context, videoId: String) {
-    CustomTabsIntent.Builder().setShowTitle(true).build()
-        .launchUrl(context, Uri.parse("$PLAYER_PAGE?v=$videoId"))
+/**
+ * Bloqueo ligero de publicidad y rastreadores para las peticiones realizadas
+ * dentro del WebView de MiTube. No puede eliminar todos los anuncios de YouTube:
+ * algunos se sirven desde los mismos dominios que el vídeo.
+ */
+private class MiTubeAdBlockClient : WebViewClient() {
+    private val blockedHosts = listOf(
+        "doubleclick.net",
+        "googleadservices.com",
+        "googlesyndication.com",
+        "google-analytics.com",
+        "adservice.google.com",
+        "adnxs.com",
+        "adform.net"
+    )
+
+    private val blockedUrlParts = listOf(
+        "/pagead/",
+        "/api/stats/ads",
+        "/ptracking",
+        "googleads.g.doubleclick",
+        "securepubads",
+        "adservice"
+    )
+
+    private fun shouldBlock(rawUrl: String): Boolean {
+        val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return false
+        val host = uri.host?.lowercase() ?: return false
+        val hostBlocked = blockedHosts.any { host == it || host.endsWith(".$it") }
+        val urlLower = rawUrl.lowercase()
+        return hostBlocked || blockedUrlParts.any { urlLower.contains(it) }
+    }
+
+    override fun shouldInterceptRequest(
+        view: WebView?,
+        request: WebResourceRequest?
+    ): WebResourceResponse? {
+        val url = request?.url?.toString() ?: return null
+        if (!shouldBlock(url)) return null
+        return WebResourceResponse(
+            "text/plain",
+            "utf-8",
+            204,
+            "Blocked",
+            emptyMap(),
+            ByteArrayInputStream(ByteArray(0))
+        )
+    }
+}
+
+private fun createMiTubePlayerWebView(
+    context: Context,
+    videoId: String
+): WebView {
+    return WebView(context).apply {
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        settings.mediaPlaybackRequiresUserGesture = false
+        settings.loadsImagesAutomatically = true
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
+        webChromeClient = WebChromeClient()
+        webViewClient = MiTubeAdBlockClient()
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+        loadUrl("$PLAYER_PAGE?v=$videoId")
+    }
 }
 
 @Composable
@@ -209,7 +279,6 @@ fun MiTubeScreen(vm: PlayerViewModel) {
                                     val link = "https://youtu.be/${result.videoId}"
                                     vm.openFromLibrary(link)
                                     vm.play()
-                                    openYouTubeInTab(context, result.videoId)
                                     tab = "REPRODUCTOR"
                                 }
                             )
@@ -236,7 +305,7 @@ fun MiTubeScreen(vm: PlayerViewModel) {
                         items(results, key = { it.videoId }) { result ->
                             VideoFeedCard(result.videoId, result.title, result.channel) {
                                 val link = "https://youtu.be/${result.videoId}"
-                                vm.openFromLibrary(link); vm.play(); openYouTubeInTab(context, result.videoId); tab = "REPRODUCTOR"
+                                vm.openFromLibrary(link); vm.play(); tab = "REPRODUCTOR"
                             }
                         }
                     }
@@ -248,14 +317,35 @@ fun MiTubeScreen(vm: PlayerViewModel) {
                         OutlinedTextField(value = url, onValueChange = vm::setUrl, label = { Text("URL del vídeo") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { vm.play(); extractYouTubeId(url.trim())?.let { openYouTubeInTab(context, it) } }) { Text("REPRODUCIR") }
+                            Button(onClick = { vm.play() }) { Text("REPRODUCIR") }
                             OutlinedButton(onClick = vm::toggleFavorite) { Text(if (isFavorite) "GUARDADO" else "GUARDAR") }
                         }
                         Text(status, color = YtMuted, modifier = Modifier.padding(vertical = 8.dp))
                     }
                     val yt = youtubeId
                     if (yt != null) {
-                        Button(onClick = { openYouTubeInTab(context, yt) }, modifier = Modifier.fillMaxWidth()) { Text("ABRIR REPRODUCTOR") }
+                        AndroidView(
+                            modifier = if (fullScreen) Modifier.fillMaxSize()
+                                else Modifier.fillMaxWidth().weight(1f),
+                            factory = { ctx ->
+                                createMiTubePlayerWebView(ctx, yt).apply { tag = "$PLAYER_PAGE?v=$yt" }
+                            },
+                            update = { webView ->
+                                val expected = "$PLAYER_PAGE?v=$yt"
+                                if (webView.tag != expected) {
+                                    webView.tag = expected
+                                    webView.loadUrl(expected)
+                                }
+                            }
+                        )
+                        if (!fullScreen) {
+                            Text(
+                                "Bloqueo de anuncios y rastreadores activo · SponsorBlock en los segmentos compatibles",
+                                color = YtMuted,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(top = 8.dp)
+                            )
+                        }
                     } else {
                         AndroidView(
                             modifier = if (fullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(230.dp),
