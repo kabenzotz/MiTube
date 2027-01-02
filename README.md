@@ -42,3 +42,17 @@ Salida: `app/build/outputs/apk/debug/app-debug.apk`.
 - No integra SDK publicitario ni solicita anuncios.
 
 No se debe presentar esta versión como una app completa equivalente a YouTube o SmartTube. Respeta las condiciones de uso y los derechos de autor del contenido y las plataformas.
+
+## Cambios de interfaz (opción A)
+
+- Tema oscuro con acento rojo, inspirado en la navegación clásica de YouTube.
+- Cabecera MiTube con acceso rápido a búsqueda.
+- Navegación inferior: Inicio, Buscar, Ver, Guardados e Historial.
+- Pantalla de inicio para entrar a explorar y acceder a las búsquedas.
+
+## Publicidad y límites
+
+- SponsorBlock ya integrado en la página web del reproductor: permite saltar segmentos comunitarios como patrocinios dentro del vídeo, intros y outros.
+- Esta versión no incorpora todavía un bloqueador de peticiones publicitarias a nivel de red.
+- El reproductor se abre en Chrome Custom Tabs, donde MiTube no puede interceptar de forma fiable las peticiones de anuncios.
+- Los anuncios servidos por la propia infraestructura de YouTube no se pueden garantizar como bloqueados. No se debe anunciar esta versión como "YouTube sin anuncios".
